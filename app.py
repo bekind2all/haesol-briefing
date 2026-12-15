@@ -184,6 +184,7 @@ else:
     c1, c2, c3 = st.columns([1, 1, 2])
     field = c1.selectbox("지원 분야", list(FIELD_CODES))
     only_open = c2.toggle("접수 중인 공고만", value=True)
+    only_region = c2.toggle(f"{region}·전국 공고만", value=True)
     word = c3.text_input("공고명·내용 검색", placeholder="예: 스마트공장")
 
     try:
@@ -207,6 +208,8 @@ else:
         "대상": col("trgetNm"), "개요": col("bsnsSumryCn"), "해시태그": col("hashtags"),
         "등록일": col("creatPnttm").str[:10], "링크": col("pblancUrl"),
     })
+    # 공고명 앞의 [경기], [부산] 같은 표시로 지역을 판단한다. 표시가 없으면 전국 공고로 본다.
+    df["지역"] = df["공고명"].str.extract(r"^\[([^\]]+)\]", expand=False).fillna("전국")
     df["마감일"] = df["신청기간"].map(end_date)
     today = date.today()
     df["D-day"] = df["마감일"].map(lambda d: (d - today).days if d else None)
@@ -217,11 +220,13 @@ else:
         return [k for k in company_keywords if k.replace(" ", "") in text]
     df["맞는 키워드"] = haystack.map(matched)
     df["적합도"] = df["맞는 키워드"].map(len) * 10
-    df.loc[df["해시태그"].str.contains(region, na=False), "적합도"] += 5     # 우리 지역 공고
+    df.loc[df["지역"] == region, "적합도"] += 5                            # 우리 지역 공고
     df.loc[df["대상"].str.contains("중소기업", na=False), "적합도"] += 3   # 중소기업 대상
 
     if only_open:
         df = df[df["D-day"].isna() | (df["D-day"] >= 0)]
+    if only_region:
+        df = df[df["지역"].isin([region, "전국"])]
     if word:
         df = df[(df["공고명"] + df["개요"]).str.contains(word, case=False, regex=False)]
     df = df.sort_values(["적합도", "D-day"], ascending=[False, True], na_position="last")
@@ -233,7 +238,7 @@ else:
 
     view = df.assign(**{"맞는 키워드": df["맞는 키워드"].map(", ".join)})
     st.dataframe(
-        view[["적합도", "D-day", "공고명", "분야", "소관기관", "신청기간", "맞는 키워드", "링크"]],
+        view[["적합도", "D-day", "지역", "공고명", "분야", "소관기관", "신청기간", "맞는 키워드", "링크"]],
         hide_index=True, width="stretch",
         column_config={"링크": st.column_config.LinkColumn("공고", display_text="열기"),
                        "적합도": st.column_config.ProgressColumn(min_value=0, max_value=40, format="%d"),
