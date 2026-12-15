@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
@@ -16,6 +17,7 @@ import streamlit as st
 DATA_FILE = Path(__file__).parent / "data" / "회사기본정보_해솔메카트로닉스_2026.xlsx"
 BIZINFO_URL = "https://www.bizinfo.go.kr/uss/rss/bizinfoApi.do"
 NEWS_URL = "https://news.google.com/rss/search"
+KST = ZoneInfo("Asia/Seoul")  # 배포 서버는 미국 시간(UTC)이라 한국 시간으로 맞춘다
 FIELD_CODES = {"전체": "", "금융": "01", "기술": "02", "인력": "03", "수출": "04",
                "내수": "05", "창업": "06", "경영": "07", "기타": "09"}
 
@@ -48,7 +50,7 @@ def fetch_news(query: str, days: int) -> pd.DataFrame:
         if source and title.endswith(f" - {source}"):
             title = title[: -len(source) - 3]
         try:
-            published = parsedate_to_datetime(item.findtext("pubDate", "")).astimezone().replace(tzinfo=None)
+            published = parsedate_to_datetime(item.findtext("pubDate", "")).astimezone(KST).replace(tzinfo=None)
         except (TypeError, ValueError):
             published = None
         rows.append({"키워드": query, "제목": title, "언론사": source,
@@ -119,7 +121,7 @@ if page == "회사 개요":
     c4.metric("R&D 투자(2025)", f"{last['R&D투자(백만원)']/100:,.1f}억 원")
 
     cert = data["인증·지재권"]
-    soon = pd.to_datetime(cert["만료일"], errors="coerce") <= pd.Timestamp.today() + pd.Timedelta(days=90)
+    soon = pd.to_datetime(cert["만료일"], errors="coerce") <= pd.Timestamp(datetime.now(KST).date()) + pd.Timedelta(days=90)
     for _, row in cert[soon].iterrows():
         st.warning(f"⚠️ {row['명칭']} 만료일 {row['만료일']} — 상태: {row['상태']}")
 
@@ -211,7 +213,7 @@ else:
     # 공고명 앞의 [경기], [부산] 같은 표시로 지역을 판단한다. 표시가 없으면 전국 공고로 본다.
     df["지역"] = df["공고명"].str.extract(r"^\[([^\]]+)\]", expand=False).fillna("전국")
     df["마감일"] = df["신청기간"].map(end_date)
-    today = date.today()
+    today = datetime.now(KST).date()
     df["D-day"] = df["마감일"].map(lambda d: (d - today).days if d else None)
 
     # 우리 회사와 얼마나 맞는지 점수 매기기: 과제 키워드가 공고명·개요·해시태그에 나오면 가점
